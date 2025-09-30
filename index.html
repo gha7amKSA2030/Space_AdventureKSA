@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>Journey Between The Planets</title>
+<style>
+html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; font-family:'Comic Sans MS'; background:black; }
+#gameCanvas { display:block; margin:auto; background:black; touch-action: none; }
+#startScreen, #message {
+  position:absolute; top:0; left:0; width:100%; height:100%;
+  display:flex; justify-content:center; align-items:center;
+  flex-direction:column; color:white; background:rgba(0,0,0,0.7); font-size:18px; z-index:10; text-align:center;
+}
+button { font-size:16px; padding:10px 20px; margin-top:10px; cursor:pointer; }
+#touchControls { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); display:flex; gap:15px; z-index:5; }
+.touchBtn { width:60px; height:60px; border-radius:50%; background:rgba(255,255,255,0.3); display:flex; justify-content:center; align-items:center; font-size:24px; color:white; user-select:none; }
+#message { pointer-events:none; font-weight:bold; font-size:22px; text-align:center; }
+#timer { position:absolute; top:10px; right:20px; color:white; font-size:20px; z-index:10; }
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <div>Welcome to the Journey between the Planets<br>Collect the letters of the word "ENGLISH CS" in order, then go to the green planet to win!</div>
+  <button onclick="startGame()">▶ Start</button>
+</div>
+
+<div id="message"></div>
+<div id="timer">The Time: 0 </div>
+
+<div id="touchControls">
+  <div class="touchBtn" id="upBtn">⬆</div>
+  <div class="touchBtn" id="leftBtn">⬅</div>
+  <div class="touchBtn" id="rightBtn">➡</div>
+  <div class="touchBtn" id="downBtn">⬇</div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<audio id="soundCollect" src="https://freesound.org/data/previews/341/341695_6241682-lq.mp3"></audio>
+<audio id="soundError" src="https://freesound.org/data/previews/256/256113_3263906-lq.mp3"></audio>
+<audio id="soundWin" src="https://freesound.org/data/previews/331/331912_3248244-lq.mp3"></audio>
+
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+let width=window.innerWidth, height=window.innerHeight;
+canvas.width=width; canvas.height=height;
+
+let gameOver=false, gameStarted=false;
+let keys={}, player={}, goal={}, obstacles=[], coins=[], collected=[], spelling="ENGLISHCS";
+let messageTimeout, timerInterval, timeElapsed=0;
+let goalDirection=1, starParticles=[];
+
+const soundCollect=document.getElementById("soundCollect");
+const soundError=document.getElementById("soundError");
+const soundWin=document.getElementById("soundWin");
+
+for(let i=0;i<50;i++){
+  starParticles.push({x:Math.random()*width, y:Math.random()*height, size:Math.random()*2+1, dx: Math.random()*0.5-0.25, dy: Math.random()*0.5-0.25});
+}
+
+function showStartScreen(){ 
+  document.getElementById("startScreen").style.display="flex"; 
+  document.getElementById("timer").textContent="The Time: 0 ";
+}
+
+function startGame(){
+  document.getElementById("startScreen").style.display="none";
+  gameOver=false; gameStarted=true; keys={};
+  timeElapsed=0;
+  player={x:50, y:height/2, w:30, h:30, speed:7};
+  goal={x:width-90, y:height/2, w:60, h:60};
+  obstacles=[]; coins=[]; collected=[];
+
+  clearInterval(timerInterval);
+  timerInterval=setInterval(()=>{ 
+    if(!gameOver){ timeElapsed++; document.getElementById("timer").textContent="The Time: "+timeElapsed; }
+  },1000);
+
+  for(let i=0;i<5;i++){
+    obstacles.push({
+      x: Math.random()*(width-150)+50,
+      y: Math.random()*(height-150)+50,
+      w:40, h:40,
+      dx: Math.random()>0.5?1+Math.random()*1:-1-Math.random()*1
+    });
+  }
+
+  for(let letter of spelling){
+    coins.push({
+      x: Math.random()*(width-150)+50,
+      y: Math.random()*(height-150)+50,
+      letter: letter,
+      collected: false,
+      flash: 0
+    });
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+function setupTouchControls(){
+  const upBtn=document.getElementById("upBtn");
+  const leftBtn=document.getElementById("leftBtn");
+  const rightBtn=document.getElementById("rightBtn");
+  const downBtn=document.getElementById("downBtn");
+
+  function touchStartHandler(dir){ return e=>{ e.preventDefault(); keys[dir]=true; }; }
+  function touchEndHandler(dir){ return e=>{ e.preventDefault(); keys[dir]=false; }; }
+
+  upBtn.addEventListener("touchstart", touchStartHandler("ArrowUp")); upBtn.addEventListener("touchend", touchEndHandler("ArrowUp"));
+  leftBtn.addEventListener("touchstart", touchStartHandler("ArrowLeft")); leftBtn.addEventListener("touchend", touchEndHandler("ArrowLeft"));
+  rightBtn.addEventListener("touchstart", touchStartHandler("ArrowRight")); rightBtn.addEventListener("touchend", touchEndHandler("ArrowRight"));
+   downBtn.addEventListener("touchstart", touchStartHandler("ArrowDown")); downBtn.addEventListener("touchend", touchEndHandler("ArrowDown"));
+}
+setupTouchControls();
+
+function showMessage(msg,color="orange"){
+  clearTimeout(messageTimeout);
+  const m=document.getElementById("message");
+  m.style.color=color; m.textContent=msg;
+  messageTimeout=setTimeout(()=>{ m.textContent=""; },1500);
+}
+
+function endGame(msg,color){
+  if(gameOver) return;
+  gameOver=true;
+  clearInterval(timerInterval);
+  if(color==="lightgreen") soundWin.play(); else if(color==="red") soundError.play();
+  const m = document.getElementById("message");
+  m.style.color = color;
+  m.textContent = msg + "Time:"+timeElapsed;
+}
+
+document.addEventListener("keydown", e=>keys[e.key]=true);
+document.addEventListener("keyup", e=>keys[e.key]=false);
+
+function gameLoop(){
+  movePlayer(); moveObstacles(); moveGoal(); moveStars();
+  checkCollision(); drawGame();
+  if(!gameOver) requestAnimationFrame(gameLoop);
+}
+
+function movePlayer(){
+  if(keys["ArrowUp"]) player.y-=player.speed;
+  if(keys["ArrowDown"]) player.y+=player.speed;
+  if(keys["ArrowLeft"]) player.x-=player.speed;
+  if(keys["ArrowRight"]) player.x+=player.speed;
+  if(player.x<0) player.x=0; if(player.y<0) player.y=0;
+  if(player.x+player.w>width) player.x=width-player.w;
+  if(player.y+player.h>height) player.y=height-player.h;
+}
+
+function moveObstacles(){
+  for(let obs of obstacles){ obs.x+=obs.dx; if(obs.x<0||obs.x+obs.w>width) obs.dx*=-1; }
+}
+
+function moveGoal(){ goal.y+=goalDirection*2; if(goal.y<50||goal.y+goal.h>height-50) goalDirection*=-1; }
+
+function moveStars(){
+  for(let star of starParticles){
+    star.x+=star.dx; star.y+=star.dy;
+    if(star.x<0) star.x=width; if(star.x>width) star.x=0;
+    if(star.y<0) star.y=height; if(star.y>height) star.y=0;
+  }
+}
+
+function drawGame(){
+  ctx.clearRect(0,0,width,height);
+
+  ctx.fillStyle="yellow";
+  for(let star of starParticles) ctx.fillRect(star.x,star.y,star.size,star.size);
+
+  for(let i=0;i<spelling.length;i++){
+    ctx.fillStyle=collected[i]?"gold":"gray";
+    ctx.fillRect(width/2 - 130 + i*35, 20, 30, 30);
+    ctx.fillStyle=collected[i]?"black":"white";
+    ctx.font="bold 20px Comic Sans MS";
+    ctx.fillText(spelling[i], width/2 - 130 + i*35 + 7, 43);
+  }
+
+  ctx.fillStyle="red"; ctx.fillRect(player.x,player.y,player.w,player.h);
+  ctx.fillStyle="green"; ctx.fillRect(goal.x,goal.y,goal.w,goal.h);
+
+  ctx.fillStyle="gray"; for(let obs of obstacles) ctx.fillRect(obs.x,obs.y,obs.w,obs.h);
+
+  ctx.font="bold 20px Comic Sans MS";
+  for(let coin of coins){
+    ctx.fillStyle=coin.collected?"rgba(255,215,0,0.3)":"gold";
+    ctx.fillRect(coin.x-5,coin.y-20,25,25);
+    ctx.fillStyle=coin.collected?"rgba(0,0,0,0.3)":"black";
+    ctx.fillText(coin.letter,coin.x,coin.y);
+  }
+}
+
+function checkCollision(){
+  for(let coin of coins){
+    if(!coin.collected &&
+       player.x<coin.x+20 && player.x+player.w>coin.x &&
+       player.y<coin.y+20 && player.y+player.h>coin.y){
+      let expected=spelling[collected.length];
+      if(coin.letter===expected){
+        collected.push(coin.letter); 
+        coin.collected=true; 
+        soundCollect.play();
+      } else {
+        showMessage("This is not the right letter in order!"); 
+        soundError.play();
+      }
+    }
+  }
+
+  for(let obs of obstacles){
+    if(player.x<obs.x+obs.w && player.x+player.w>obs.x &&
+       player.y<obs.y+obs.h && player.y+player.h>obs.y){ 
+      endGame("YOU LOSE 😢","red"); 
+    }
+  }
+
+  if(player.x < goal.x+goal.w && player.x+player.w > goal.x &&
+     player.y < goal.y+goal.h && player.y+player.h > goal.y){
+    if(collected.join("") === spelling){
+      endGame("Congratulations you win !","lightgreen");
+    } else {
+      showMessage("You have not collected the lettters in the correct order","orange");
+    }
+  }
+}
+
+window.addEventListener("resize", ()=>{
+  width = window.innerWidth;
+  height = window.innerHeight;
+  canvas.width = width;
+  canvas.height = height;
+});
+
+showStartScreen();
+</script>
+
+</body>
+</html>
